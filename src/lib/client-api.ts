@@ -201,10 +201,16 @@ export const api = {
     return request<DoubanResponse>(`/api/douban?${sp.toString()}`, { signal });
   },
 
-  /** 单部豆瓣影片简介（首页卡片悬停用），服务端带 1 小时缓存 */
+  /** 单部豆瓣影片简介，服务端带 1 小时缓存 */
   doubanDetail: (id: string, signal?: AbortSignal) => {
     const sp = new URLSearchParams({ id });
     return request<DoubanDetail>(`/api/douban/detail?${sp.toString()}`, { signal });
+  },
+
+  /** 批量豆瓣详情：首页横卡一次取回一屏的简介 + 排序信息 */
+  doubanDetails: (ids: string[], signal?: AbortSignal) => {
+    const sp = new URLSearchParams({ ids: ids.join(',') });
+    return request<Record<string, DoubanDetail>>(`/api/douban/details?${sp.toString()}`, { signal });
   },
 
   /** Bangumi 每日放送（免 key），首页推荐的另一数据源 */

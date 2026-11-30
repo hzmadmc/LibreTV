@@ -53,10 +53,20 @@ export interface DoubanItem {
   isTv?: boolean;
 }
 
-/** 悬停简介：按豆瓣 id 查 rexxar 接口得到的剧情简介 + 基本信息 */
+/** 豆瓣详情：按 id 查 rexxar 接口得到的剧情简介 + 基本信息 + 排序用字段 */
 export interface DoubanDetail {
   intro: string;
   subtitle: string;
+  /** 评分 0-10，来自 rating.value */
+  rating?: number;
+  /** 评价人数，作为热度依据，来自 rating.count */
+  votes?: number;
+  /** 上映年份，来自 year */
+  year?: number;
+  /** 地区，如 ['美国'] / ['中国大陆'] */
+  regions?: string[];
+  /** 类型，如 ['剧情', '犯罪'] */
+  genres?: string[];
 }
 
 export interface SourceSearchOutcome {

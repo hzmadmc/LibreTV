@@ -116,10 +116,23 @@ export async function fetchDoubanDetail(id: string): Promise<DoubanDetail | null
       setCache(cacheKey, null, DETAIL_CACHE_TTL);
       return null;
     }
-    const data = (await res.json()) as { intro?: string; card_subtitle?: string };
+    const data = (await res.json()) as {
+      intro?: string;
+      card_subtitle?: string;
+      rating?: { value?: number; count?: number };
+      year?: string;
+      countries?: string[];
+      genres?: string[];
+    };
+    const yearNum = Number.parseInt(data.year || '', 10);
     const detail: DoubanDetail = {
       intro: (data.intro || '').trim(),
       subtitle: (data.card_subtitle || '').trim(),
+      rating: typeof data.rating?.value === 'number' ? data.rating.value : undefined,
+      votes: typeof data.rating?.count === 'number' ? data.rating.count : undefined,
+      year: Number.isFinite(yearNum) ? yearNum : undefined,
+      regions: Array.isArray(data.countries) ? data.countries.slice(0, 3) : undefined,
+      genres: Array.isArray(data.genres) ? data.genres.slice(0, 3) : undefined,
     };
     const result = detail.intro || detail.subtitle ? detail : null;
     setCache(cacheKey, result, DETAIL_CACHE_TTL);
@@ -128,4 +141,23 @@ export async function fetchDoubanDetail(id: string): Promise<DoubanDetail | null
     setCache(cacheKey, null, DETAIL_CACHE_TTL);
     return null;
   }
+}
+
+/**
+ * 批量查详情：首页横卡进页面就把这一屏的简介/排序信息取回。
+ * 复用 fetchDoubanDetail 的单条缓存；带小并发限制，避免一次打爆豆瓣。
+ */
+export async function fetchDoubanDetails(ids: string[]): Promise<Record<string, DoubanDetail>> {
+  const valid = [...new Set(ids)].filter((id) => /^\d+$/.test(id)).slice(0, 120);
+  const result: Record<string, DoubanDetail> = {};
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < valid.length) {
+      const id = valid[cursor++];
+      const detail = await fetchDoubanDetail(id);
+      if (detail) result[id] = detail;
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(10, valid.length) }, worker));
+  return result;
 }

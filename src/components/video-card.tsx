@@ -19,6 +19,7 @@ export interface AggregatedGroup {
   name: string;
   year?: string;
   typeName?: string;
+  area?: string;
   pic?: string;
   remarks?: string;
   items: SearchResultItem[];
@@ -30,6 +31,7 @@ function buildGroup(name: string, year: string | undefined, items: SearchResultI
     name,
     year,
     typeName: items.find((i) => i.typeName)?.typeName,
+    area: items.find((i) => i.area)?.area,
     pic: items.find((i) => i.pic)?.pic,
     // 同一部剧各源文案详略不同（「全34集」/「完结」/「更新至34集」），推到统一结论，
     // 否则同一部剧的来源列表会看起来状态各异
@@ -394,78 +396,38 @@ export function VideoCard({ item, onClick }: { item: SearchResultItem; onClick: 
   );
 }
 
-/** 悬停简介的模块级缓存：null 代表「查不到」，避免反复请求同一个 id */
-const doubanDetailCache = new Map<string, DoubanDetail | null>();
-
-/** 豆瓣推荐卡片（无来源徽章，点击直接搜索；悬停显示剧情简介） */
+/**
+ * 豆瓣推荐横卡：左边封面，右边片名 / 基本信息 / 剧情简介（简介由父组件批量查好后传入，直接显示）。
+ * 无来源徽章，点击直接搜索。detail 为空时只显示片名，不显示简介（Bangumi/热榜等源没有豆瓣详情）。
+ */
 export function DoubanCard({
   item,
+  detail,
   onClick,
 }: {
   item: { id: string; title: string; cover: string; rating?: string; isTv?: boolean };
+  detail?: DoubanDetail | null;
   onClick: () => void;
 }) {
   const imageProxyMode = useAppStore((s) => s.imageProxyMode);
   const customImageProxy = useAppStore((s) => s.customImageProxy);
   const [imgFailed, setImgFailed] = useState(false);
-  const [hovered, setHovered] = useState(false);
-  const [detail, setDetail] = useState<DoubanDetail | null | undefined>(undefined);
-  const reqIdRef = useRef<string>('');
   useEffect(() => setImgFailed(false), [item.cover]);
-
-  // 悬停时按需查简介；命中缓存直接显示，未命中才请求。用 id 校验防止快速划过时的竞态。
-  const handleEnter = () => {
-    setHovered(true);
-    const id = item.id;
-    if (!id || !/^\d+$/.test(id)) return; // Bangumi/热榜源用的不是豆瓣 id，静默跳过
-    if (doubanDetailCache.has(id)) {
-      setDetail(doubanDetailCache.get(id) ?? null);
-      return;
-    }
-    reqIdRef.current = id;
-    void api
-      .doubanDetail(id)
-      .then((d) => {
-        if (reqIdRef.current !== id) return; // 已经划到别的卡片，丢弃过期结果
-        const value = d.intro || d.subtitle ? d : null;
-        doubanDetailCache.set(id, value);
-        setDetail(value);
-      })
-      .catch(() => {
-        // 查不到就静默降级，不弹浮层
-        if (reqIdRef.current === id) {
-          doubanDetailCache.set(id, null);
-          setDetail(null);
-        }
-      });
-  };
-
-  const handleLeave = () => {
-    setHovered(false);
-    reqIdRef.current = '';
-  };
-
-  const showOverlay = hovered && !!detail && !!(detail.intro || detail.subtitle);
 
   return (
     <div
-      className="card cursor-pointer hover:scale-[1.03] hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+      className="card flex gap-3 cursor-pointer hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 p-2.5 items-stretch"
       role="button"
       tabIndex={0}
       onClick={onClick}
-      onMouseEnter={handleEnter}
-      onMouseLeave={handleLeave}
-      onFocus={handleEnter}
-      onBlur={handleLeave}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
-          // 阻止空格触发页面滚动（AggregatedCard 已是此写法，此处对齐）
           e.preventDefault();
           onClick();
         }
       }}
     >
-      <div className="relative aspect-[2/3] bg-chip">
+      <div className="relative w-24 sm:w-28 aspect-[2/3] shrink-0 rounded-lg overflow-hidden bg-chip">
         {item.cover && !imgFailed ? (
           <SmartImage
             url={item.cover}
@@ -478,31 +440,30 @@ export function DoubanCard({
         ) : (
           <div className="w-full h-full flex items-center justify-center bg-chip">
             <svg className="w-8 h-8 text-faint" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M7 4v16m10-16v16M3 6a1 1 0 011-1h1a1 1 0 011 1v12a1 1 0 01-1 1H4a1 1 0 01-1-1V6zm4 0a1 1 0 011-1h1a1 1 0 011 1v12a1 1 0 01-1 1h-1a1 1 0 01-1-1V6zm8 0a1 1 0 011-1h1a1 1 0 011 1v12a1 1 0 01-1 1h-1a1 1 0 01-1-1V6zm4 0a1 1 0 011-1h1a1 1 0 011 1v12a1 1 0 01-1 1h-1a1 1 0 01-1-1V6z" />
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M7 4v16m10-16v16M3 6a1 1 0 011-1h1a1 1 0 011 1v12a1 1 0 01-1 1H4a1 1 0 01-1-1V6zm4 0a1 1 0 011-1h1a1 1 0 011 1v12a1 1 0 01-1 1h-1a1 1 0 011-1V6zm8 0a1 1 0 011-1h1a1 1 0 011 1v12a1 1 0 01-1 1h-1a1 1 0 011-1V6zm4 0a1 1 0 011-1h1a1 1 0 011 1v12a1 1 0 01-1 1h-1a1 1 0 011-1V6z" />
             </svg>
           </div>
         )}
         {item.rating && (
-          <span className={cn('absolute top-2 right-2 tag bg-black/70 text-rating font-medium text-sm px-2 py-0.5')}>
+          <span className="absolute top-1 right-1 tag bg-black/70 text-rating font-medium text-xs px-1.5 py-0.5">
             ★ {item.rating}
           </span>
         )}
-        {/* 悬停简介浮层：覆盖海报下半部，渐变遮罩上显示副标题+剧情简介 */}
-        {showOverlay && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 top-1/4 flex flex-col justify-end bg-gradient-to-t from-black/95 via-black/80 to-transparent p-2.5">
-            {detail.subtitle && (
-              <div className="mb-1 text-[10px] leading-snug text-white/70 line-clamp-2">{detail.subtitle}</div>
-            )}
-            {detail.intro && (
-              <p className="text-[11px] leading-snug text-white/95 line-clamp-5">{detail.intro}</p>
-            )}
-          </div>
-        )}
       </div>
-      <div className="p-2.5">
-        <div className="text-sm font-medium text-content truncate" title={item.title}>
+      <div className="flex-1 min-w-0 py-0.5 flex flex-col">
+        <div className="text-base font-semibold text-content truncate" title={item.title}>
           {item.title}
         </div>
+        {detail?.subtitle && (
+          <div className="mt-1 text-xs text-muted line-clamp-2" title={detail.subtitle}>
+            {detail.subtitle}
+          </div>
+        )}
+        {detail?.intro ? (
+          <p className="mt-1.5 text-xs leading-relaxed text-muted line-clamp-3">{detail.intro}</p>
+        ) : detail?.subtitle ? (
+          <p className="mt-1.5 text-xs text-faint">暂无简介</p>
+        ) : null}
       </div>
     </div>
   );

@@ -158,10 +158,48 @@ function HomeContent() {
   // 跨源同名聚合：同名影片合并为一张卡片，展开后可选择具体来源
   const groups = useMemo(() => aggregateResults(list), [list]);
 
-  // 分批渲染：新一次搜索（groups 变化）时重置回首批
+  // 搜索结果排序 + 筛选（只排当前搜出来的这批；数据来自采集源，无评分/热度）
+  type ResultSort = 'default' | 'year-desc' | 'year-asc' | 'name';
+  const [resultSort, setResultSort] = useState<ResultSort>('default');
+  const [typeFilter, setTypeFilter] = useState('all');
+  const [areaFilter, setAreaFilter] = useState('all');
+  // 从结果里实际出现的类型/地区生成筛选项，避免写死一堆永远点不中的按钮
+  const typeOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const g of groups) if (g.typeName) set.add(g.typeName);
+    return [...set].slice(0, 8);
+  }, [groups]);
+  const areaOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const g of groups) if (g.area) set.add(g.area);
+    return [...set].slice(0, 8);
+  }, [groups]);
+
+  const sortedGroups = useMemo(() => {
+    let arr = groups;
+    if (typeFilter !== 'all') arr = arr.filter((g) => g.typeName === typeFilter);
+    if (areaFilter !== 'all') arr = arr.filter((g) => g.area === areaFilter);
+    if (resultSort === 'default') return arr;
+    const yearNum = (g: (typeof arr)[number]) => {
+      const n = Number.parseInt(g.year || '', 10);
+      return Number.isFinite(n) ? n : 0;
+    };
+    return [...arr].sort((a, b) => {
+      if (resultSort === 'name') return a.name.localeCompare(b.name, 'zh-CN');
+      if (resultSort === 'year-desc') return yearNum(b) - yearNum(a);
+      return yearNum(a) - yearNum(b);
+    });
+  }, [groups, resultSort, typeFilter, areaFilter]);
+
+  // 新一次搜索或筛选变化时重置回首批
   const [visibleCount, setVisibleCount] = useState(RESULT_PAGE_SIZE);
-  const visibleGroups = useMemo(() => groups.slice(0, visibleCount), [groups, visibleCount]);
-  useEffect(() => setVisibleCount(RESULT_PAGE_SIZE), [groups]);
+  const visibleGroups = useMemo(() => sortedGroups.slice(0, visibleCount), [sortedGroups, visibleCount]);
+  useEffect(() => {
+    setVisibleCount(RESULT_PAGE_SIZE);
+    setResultSort('default');
+    setTypeFilter('all');
+    setAreaFilter('all');
+  }, [groups]);
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -300,6 +338,66 @@ function HomeContent() {
               </h2>
             </div>
 
+            {/* 搜索结果排序 + 筛选：只作用于当前搜出来的这批 */}
+            {list.length > 0 && (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-4 text-xs">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-faint shrink-0">排序</span>
+                  {([
+                    ['default', '默认'],
+                    ['year-desc', '年份最新'],
+                    ['year-asc', '年份最旧'],
+                    ['name', '片名'],
+                  ] as const).map(([key, label]) => (
+                    <button
+                      key={key}
+                      className={cn(
+                        'px-2 py-1 rounded-md transition-colors',
+                        resultSort === key ? 'bg-accent text-on-accent' : 'bg-chip text-muted hover:text-content hover:bg-hover'
+                      )}
+                      onClick={() => setResultSort(key)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {typeOptions.length > 1 && (
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-faint shrink-0">类型</span>
+                    {['all', ...typeOptions].map((t) => (
+                      <button
+                        key={t}
+                        className={cn(
+                          'px-2 py-1 rounded-md transition-colors',
+                          typeFilter === t ? 'bg-accent text-on-accent' : 'bg-chip text-muted hover:text-content hover:bg-hover'
+                        )}
+                        onClick={() => setTypeFilter(t)}
+                      >
+                        {t === 'all' ? '全部' : t}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {areaOptions.length > 1 && (
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-faint shrink-0">地区</span>
+                    {['all', ...areaOptions].map((a) => (
+                      <button
+                        key={a}
+                        className={cn(
+                          'px-2 py-1 rounded-md transition-colors',
+                          areaFilter === a ? 'bg-accent text-on-accent' : 'bg-chip text-muted hover:text-content hover:bg-hover'
+                        )}
+                        onClick={() => setAreaFilter(a)}
+                      >
+                        {a === 'all' ? '全部' : a}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             {failures.length > 0 && (
               <div className="mb-3 text-xs bg-chip rounded-lg px-3 py-2 flex flex-wrap gap-x-3 gap-y-1">
                 <span className="text-faint">{isSearching ? '以下源暂时无响应：' : '部分点播源请求失败：'}</span>
@@ -340,13 +438,13 @@ function HomeContent() {
                     />
                   ))}
                 </div>
-                {groups.length > visibleCount && (
+                {sortedGroups.length > visibleCount && (
                   <div className="flex justify-center mt-4">
                     <button
                       className="btn-ghost btn-sm"
                       onClick={() => setVisibleCount((v) => v + RESULT_PAGE_SIZE)}
                     >
-                      加载更多（还有 {groups.length - visibleCount} 部）
+                      加载更多（还有 {sortedGroups.length - visibleCount} 部）
                     </button>
                   </div>
                 )}
