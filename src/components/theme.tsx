@@ -3,12 +3,14 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 
 /**
- * 主题上下文：light / dark / system，持久化到 localStorage，默认 dark。
+ * 主题上下文：light / dark / system，持久化到 localStorage，默认 light。
  * html 上的 .dark 类由 layout 中的内联脚本先行设置（避免首屏闪烁），此处负责后续切换。
  */
 
 export type ThemeChoice = 'light' | 'dark' | 'system';
 const STORAGE_KEY = 'libretv-theme';
+// 一次性迁移标记：升级后首次打开强制刷成浅色，之后用户手动切换照常保留
+const MIGRATE_KEY = 'libretv-theme-light-migrated';
 
 interface ThemeContextValue {
   theme: ThemeChoice;
@@ -17,8 +19,8 @@ interface ThemeContextValue {
 }
 
 const ThemeContext = createContext<ThemeContextValue>({
-  theme: 'dark',
-  resolved: 'dark',
+  theme: 'light',
+  resolved: 'light',
   setTheme: () => {},
 });
 
@@ -37,17 +39,23 @@ function apply(choice: ThemeChoice): 'light' | 'dark' {
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<ThemeChoice>('dark');
-  const [resolved, setResolved] = useState<'light' | 'dark'>('dark');
+  const [theme, setThemeState] = useState<ThemeChoice>('light');
+  const [resolved, setResolved] = useState<'light' | 'dark'>('light');
 
   useEffect(() => {
-    const stored = (localStorage.getItem(STORAGE_KEY) as ThemeChoice | null) || 'dark';
+    let stored = (localStorage.getItem(STORAGE_KEY) as ThemeChoice | null) || 'light';
+    // 只迁移一次：老用户浏览器里存着 dark，首次打开强制刷成 light 并记录标记
+    if (!localStorage.getItem(MIGRATE_KEY)) {
+      stored = 'light';
+      localStorage.setItem(STORAGE_KEY, 'light');
+      localStorage.setItem(MIGRATE_KEY, '1');
+    }
     setThemeState(stored);
     setResolved(apply(stored));
 
     const media = window.matchMedia('(prefers-color-scheme: dark)');
     const onChange = () => {
-      const current = (localStorage.getItem(STORAGE_KEY) as ThemeChoice | null) || 'dark';
+      const current = (localStorage.getItem(STORAGE_KEY) as ThemeChoice | null) || 'light';
       if (current === 'system') {
         setResolved(apply('system'));
       }
@@ -69,7 +77,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 export function ThemeToggle() {
   const { theme, resolved, setTheme } = useTheme();
   const next: ThemeChoice = theme === 'light' ? 'dark' : theme === 'dark' ? 'system' : 'light';
-  const label = theme === 'system' ? '跟随系统（当前深色）' : theme === 'dark' ? '深色' : '浅色';
+  const label = theme === 'system' ? '跟随系统' : theme === 'dark' ? '深色' : '浅色';
   const nextLabel = next === 'light' ? '浅色' : next === 'dark' ? '深色' : '跟随系统';
 
   return (

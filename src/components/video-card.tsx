@@ -432,13 +432,13 @@ export function DoubanCard({ item, onClick }: { item: { title: string; cover: st
           </div>
         )}
         {item.rating && (
-          <span className={cn('absolute top-1.5 right-1.5 tag bg-black/70 text-rating font-medium')}>
+          <span className={cn('absolute top-2 right-2 tag bg-black/70 text-rating font-medium text-sm px-2 py-0.5')}>
             ★ {item.rating}
           </span>
         )}
       </div>
-      <div className="p-2">
-        <div className="text-xs font-medium text-content truncate" title={item.title}>
+      <div className="p-2.5">
+        <div className="text-sm font-medium text-content truncate" title={item.title}>
           {item.title}
         </div>
       </div>
