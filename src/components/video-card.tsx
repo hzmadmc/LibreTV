@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import type { SearchResultItem, SourceConfig } from '@/lib/types';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { SearchResultItem, SourceConfig, DoubanDetail } from '@/lib/types';
+import { api } from '@/lib/client-api';
 import { useAppStore } from '@/lib/store';
 import { qualityKey } from '@/lib/quality';
 import { compactRemarks, formatRemarks, inferGroupRemarks } from '@/lib/remarks';
@@ -393,12 +394,58 @@ export function VideoCard({ item, onClick }: { item: SearchResultItem; onClick: 
   );
 }
 
-/** 豆瓣推荐卡片（无来源徽章，点击直接搜索） */
-export function DoubanCard({ item, onClick }: { item: { title: string; cover: string; rating?: string }; onClick: () => void }) {
+/** 悬停简介的模块级缓存：null 代表「查不到」，避免反复请求同一个 id */
+const doubanDetailCache = new Map<string, DoubanDetail | null>();
+
+/** 豆瓣推荐卡片（无来源徽章，点击直接搜索；悬停显示剧情简介） */
+export function DoubanCard({
+  item,
+  onClick,
+}: {
+  item: { id: string; title: string; cover: string; rating?: string; isTv?: boolean };
+  onClick: () => void;
+}) {
   const imageProxyMode = useAppStore((s) => s.imageProxyMode);
   const customImageProxy = useAppStore((s) => s.customImageProxy);
   const [imgFailed, setImgFailed] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [detail, setDetail] = useState<DoubanDetail | null | undefined>(undefined);
+  const reqIdRef = useRef<string>('');
   useEffect(() => setImgFailed(false), [item.cover]);
+
+  // 悬停时按需查简介；命中缓存直接显示，未命中才请求。用 id 校验防止快速划过时的竞态。
+  const handleEnter = () => {
+    setHovered(true);
+    const id = item.id;
+    if (!id || !/^\d+$/.test(id)) return; // Bangumi/热榜源用的不是豆瓣 id，静默跳过
+    if (doubanDetailCache.has(id)) {
+      setDetail(doubanDetailCache.get(id) ?? null);
+      return;
+    }
+    reqIdRef.current = id;
+    void api
+      .doubanDetail(id)
+      .then((d) => {
+        if (reqIdRef.current !== id) return; // 已经划到别的卡片，丢弃过期结果
+        const value = d.intro || d.subtitle ? d : null;
+        doubanDetailCache.set(id, value);
+        setDetail(value);
+      })
+      .catch(() => {
+        // 查不到就静默降级，不弹浮层
+        if (reqIdRef.current === id) {
+          doubanDetailCache.set(id, null);
+          setDetail(null);
+        }
+      });
+  };
+
+  const handleLeave = () => {
+    setHovered(false);
+    reqIdRef.current = '';
+  };
+
+  const showOverlay = hovered && !!detail && !!(detail.intro || detail.subtitle);
 
   return (
     <div
@@ -406,6 +453,10 @@ export function DoubanCard({ item, onClick }: { item: { title: string; cover: st
       role="button"
       tabIndex={0}
       onClick={onClick}
+      onMouseEnter={handleEnter}
+      onMouseLeave={handleLeave}
+      onFocus={handleEnter}
+      onBlur={handleLeave}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           // 阻止空格触发页面滚动（AggregatedCard 已是此写法，此处对齐）
@@ -435,6 +486,17 @@ export function DoubanCard({ item, onClick }: { item: { title: string; cover: st
           <span className={cn('absolute top-2 right-2 tag bg-black/70 text-rating font-medium text-sm px-2 py-0.5')}>
             ★ {item.rating}
           </span>
+        )}
+        {/* 悬停简介浮层：覆盖海报下半部，渐变遮罩上显示副标题+剧情简介 */}
+        {showOverlay && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 top-1/4 flex flex-col justify-end bg-gradient-to-t from-black/95 via-black/80 to-transparent p-2.5">
+            {detail.subtitle && (
+              <div className="mb-1 text-[10px] leading-snug text-white/70 line-clamp-2">{detail.subtitle}</div>
+            )}
+            {detail.intro && (
+              <p className="text-[11px] leading-snug text-white/95 line-clamp-5">{detail.intro}</p>
+            )}
+          </div>
         )}
       </div>
       <div className="p-2.5">

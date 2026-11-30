@@ -53,6 +53,12 @@ export interface DoubanItem {
   isTv?: boolean;
 }
 
+/** 悬停简介：按豆瓣 id 查 rexxar 接口得到的剧情简介 + 基本信息 */
+export interface DoubanDetail {
+  intro: string;
+  subtitle: string;
+}
+
 export interface SourceSearchOutcome {
   sourceKey: string;
   ok: boolean;
