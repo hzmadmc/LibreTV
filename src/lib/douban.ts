@@ -12,6 +12,8 @@ const DOUBAN_API = 'https://movie.douban.com/j/search_subjects';
 const DOUBAN_MOBILE_API = 'https://m.douban.com/rexxar/api/v2/movie';
 const CACHE_TTL = 10 * 60 * 1000;
 const DETAIL_CACHE_TTL = 60 * 60 * 1000;
+// 被豆瓣风控/请求失败时只短暂缓存，避免一次限流把「查不到」钉死一小时
+const DETAIL_FAIL_TTL = 2 * 60 * 1000;
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
 
@@ -113,17 +115,24 @@ export async function fetchDoubanDetail(id: string): Promise<DoubanDetail | null
       },
     });
     if (!res.ok) {
-      setCache(cacheKey, null, DETAIL_CACHE_TTL);
+      setCache(cacheKey, null, DETAIL_FAIL_TTL);
       return null;
     }
     const data = (await res.json()) as {
       intro?: string;
       card_subtitle?: string;
+      title?: string;
+      code?: number;
       rating?: { value?: number; count?: number };
       year?: string;
       countries?: string[];
       genres?: string[];
     };
+    // 豆瓣风控返回 200 + { code, msg } 而非正常数据；短缓存稍后重试，别钉死一小时
+    if (!data.title && !data.intro && !data.card_subtitle) {
+      setCache(cacheKey, null, DETAIL_FAIL_TTL);
+      return null;
+    }
     const yearNum = Number.parseInt(data.year || '', 10);
     const detail: DoubanDetail = {
       intro: (data.intro || '').trim(),
@@ -138,26 +147,30 @@ export async function fetchDoubanDetail(id: string): Promise<DoubanDetail | null
     setCache(cacheKey, result, DETAIL_CACHE_TTL);
     return result;
   } catch {
-    setCache(cacheKey, null, DETAIL_CACHE_TTL);
+    setCache(cacheKey, null, DETAIL_FAIL_TTL);
     return null;
   }
 }
 
 /**
  * 批量查详情：首页横卡进页面就把这一屏的简介/排序信息取回。
- * 复用 fetchDoubanDetail 的单条缓存；带小并发限制，避免一次打爆豆瓣。
+ * 豆瓣对短时间大量请求有风控（invalid_request_1284），所以严格限流：
+ * 只取前 20 个 id（首屏两列约 10 张卡，留余量），并发 4，每个之间错开 150ms。
+ * 失败/风控只短缓存，过几分钟能自动重试恢复。
  */
 export async function fetchDoubanDetails(ids: string[]): Promise<Record<string, DoubanDetail>> {
-  const valid = [...new Set(ids)].filter((id) => /^\d+$/.test(id)).slice(0, 120);
+  const valid = [...new Set(ids)].filter((id) => /^\d+$/.test(id)).slice(0, 20);
   const result: Record<string, DoubanDetail> = {};
   let cursor = 0;
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   const worker = async () => {
     while (cursor < valid.length) {
       const id = valid[cursor++];
       const detail = await fetchDoubanDetail(id);
       if (detail) result[id] = detail;
+      await sleep(150); // 轻微错开，降低触发豆瓣风控的概率
     }
   };
-  await Promise.all(Array.from({ length: Math.min(10, valid.length) }, worker));
+  await Promise.all(Array.from({ length: Math.min(4, valid.length) }, worker));
   return result;
 }
